@@ -130,6 +130,7 @@ Reset the board to see the boot report followed by the `mb> ` prompt. Every repl
 | `help` | list of commands |
 | `version` | firmware version, git SHA, branch, build type |
 | `uptime` | milliseconds since boot |
+| `cpu` | run time and CPU share of each task since boot |
 | `log` | last 16 command lines with time and verdict |
 | `boot` | reset cause and last crash record |
 | `health` | CLI and RTOS counters (dropped bytes, worst handler time, stack headroom) |
