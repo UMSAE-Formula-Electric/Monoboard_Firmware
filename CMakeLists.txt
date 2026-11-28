@@ -402,6 +402,7 @@ else()
             ${PROD}/src/rtos_system.c)
     target_link_libraries(monoboard_sim PRIVATE
             services proto app fw_info
+            runtime_stats
             drivers_fake                # drivers_stm32 deliberately NOT here
             freertos_kernel
             warnings)

@@ -15,8 +15,10 @@
  *                    then end it and exit. 0 (the default) runs until
  *                    killed. CI uses a short duration as a smoke test.
  *
- * Exit status: 0 if the scheduler ran and every liveness probe saw CPU
- * time; 1 on a bad command line or a liveness failure.
+ * Exit status: 0 if the scheduler ran, every liveness probe saw CPU time and
+ * the CPU report at the end of the run was plausible; 1 on a bad command line,
+ * a liveness failure or a bad report. A run with no --duration-ms never ends,
+ * so it prints no report.
  *
  * Output: human-readable lines on stdout, plus one machine-readable
  * "SIM_RESULT key=value ..." line at exit for scripts / CTest to match.
@@ -49,6 +51,8 @@
 #include "gpio_fake.h"
 #include "pwm_fake.h"
 #include "rtos_system.h"
+#include "runtime_stats.h"
+#include "time_if.h"
 #include "usart_fake.h"
 #include "wdg_fake.h"
 
@@ -71,6 +75,15 @@
 #define SIM_PROBE_PERIOD_MS 10U
 #define SIM_CTRL_REPORT_MS  1000U
 
+/* Room for one CPU report line (under 48 characters) per task. */
+#define SIM_CPU_REPORT_LEN (RUNTIME_STATS_MAX_TASKS * 48U)
+
+/* The report's percentages must add up to this range, in tenths of a percent.
+ * Each line rounds down, and the running task's current time slice is in the
+ * total but not yet in its own figure, so the sum falls a little short. */
+#define SIM_CPU_SUM_MIN_PERMILLE 950U
+#define SIM_CPU_SUM_MAX_PERMILLE 1000U
+
 /* -------------------------------------------------------------------------
  * Driver selection: the one place the desktop build names concrete drivers.
  * ---------------------------------------------------------------------- */
@@ -90,12 +103,88 @@ static const RtosSystemDrivers sim_drivers = {
  * ---------------------------------------------------------------------- */
 
 static uint32_t          sim_duration_ms;
+static uint32_t          sim_start_us; /* host clock when the scheduler started */
 static volatile uint32_t sim_probe_count;
+static uint32_t          sim_cpu_sum_permille;
+static bool              sim_cpu_report_ok;
 
 static StaticTask_t sim_ctrl_tcb;
 static StackType_t  sim_ctrl_stack[SIM_STACK_WORDS];
 static StaticTask_t sim_probe_tcb;
 static StackType_t  sim_probe_stack[SIM_STACK_WORDS];
+
+/* -------------------------------------------------------------------------
+ * CPU report check
+ * ---------------------------------------------------------------------- */
+
+/* Read one "<name> <ms> ms <percent>.<tenth>%" line of the report. The name
+ * column has a fixed width and may contain spaces ("Tmr Svc"). */
+static bool sim_parse_cpu_line(const char *line, unsigned long *ms, unsigned long *permille)
+{
+    const size_t  name_width = (size_t)configMAX_TASK_NAME_LEN - 1U;
+    char         *end        = NULL;
+    unsigned long whole;
+    unsigned long tenth;
+
+    if (strlen(line) <= name_width) {
+        return false;
+    }
+    *ms = strtoul(&line[name_width], &end, 10);
+    if (strncmp(end, " ms ", 4U) != 0) {
+        return false;
+    }
+    whole = strtoul(&end[4], &end, 10);
+    if (*end != '.') {
+        return false;
+    }
+    tenth     = strtoul(&end[1], &end, 10);
+    *permille = (whole * 10U) + tenth;
+    return *end == '%';
+}
+
+/* Print the per-task CPU report and check it: every line parses, the
+ * percentages add up to about 100, and the run times add up to no more than the
+ * host time since the scheduler started, and at least half of it. Compared
+ * with the host clock because ticks can run slow on a loaded machine. Must be
+ * called with the scheduler running. */
+static bool sim_check_cpu_report(void)
+{
+    static char  report[SIM_CPU_REPORT_LEN];
+    const size_t length = runtime_stats_format(report, sizeof(report));
+    const char  *line   = report;
+    uint64_t     sum_ms = 0U;
+    uint32_t     sum    = 0U;
+    uint32_t     host_ms;
+
+    if (length == 0U) {
+        (void)printf("[sim] CPU report is empty\n");
+        return false;
+    }
+    (void)printf("[sim] CPU use since boot:\n%s", report);
+
+    while (*line != '\0') {
+        const char   *newline  = strchr(line, '\n');
+        unsigned long ms       = 0U;
+        unsigned long permille = 0U;
+
+        if ((newline == NULL) || !sim_parse_cpu_line(line, &ms, &permille)) {
+            (void)printf("[sim] CPU report has a malformed or cut-off line\n");
+            return false;
+        }
+        sum_ms += ms;
+        sum += (uint32_t)permille;
+        line = &newline[1];
+    }
+    sim_cpu_sum_permille = sum;
+    host_ms              = (uint32_t)(now_us() - sim_start_us) / 1000U;
+    (void)printf("[sim] CPU report total=%lu ms, host time=%lu ms\n", (unsigned long)sum_ms,
+                 (unsigned long)host_ms);
+
+    return (sum >= SIM_CPU_SUM_MIN_PERMILLE) && (sum <= SIM_CPU_SUM_MAX_PERMILLE)
+           && (sum_ms <= ((uint64_t)host_ms + 1U))
+           /* each line also rounds down to a whole millisecond */
+           && ((sum_ms + RUNTIME_STATS_MAX_TASKS) >= (host_ms / 2U));
+}
 
 /* -------------------------------------------------------------------------
  * Tasks
@@ -132,6 +221,10 @@ static void sim_ctrl_task(void *param)
         (void)fflush(stdout);
 
         if ((sim_duration_ms != 0U) && (elapsed_ms >= sim_duration_ms)) {
+            /* Here, because the report needs a running scheduler. Only one task
+             * may format it: the sim sends the CLI no input, so it is this one. */
+            sim_cpu_report_ok = sim_check_cpu_report();
+            (void)fflush(stdout);
             vTaskEndScheduler(); /* returns control to main() */
         }
     }
@@ -214,13 +307,15 @@ int main(int argc, char **argv)
                  (sim_duration_ms == 0U) ? ", run until killed" : "");
     (void)fflush(stdout);
 
+    sim_start_us = now_us();
     vTaskStartScheduler(); /* returns only after vTaskEndScheduler() */
 
     {
-        const bool ok = (sim_probe_count > 0U);
+        const bool ok = (sim_probe_count > 0U) && sim_cpu_report_ok;
 
-        (void)printf("SIM_RESULT status=%s duration_ms=%lu probe=%lu\n", ok ? "pass" : "fail",
-                     (unsigned long)sim_duration_ms, (unsigned long)sim_probe_count);
+        (void)printf("SIM_RESULT status=%s duration_ms=%lu probe=%lu cpu_permille=%lu\n",
+                     ok ? "pass" : "fail", (unsigned long)sim_duration_ms,
+                     (unsigned long)sim_probe_count, (unsigned long)sim_cpu_sum_permille);
         return ok ? 0 : 1;
     }
 }

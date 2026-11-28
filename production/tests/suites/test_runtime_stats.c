@@ -3,8 +3,9 @@
  * @brief Run-time stats time base (wrap handling) and the timing macros.
  *
  * The 64-bit counter is pure logic, so wraps are tested by feeding it
- * readings that straddle 2^32. Checks that need a live scheduler (a busy
- * task dominating, percentages summing to ~100) belong to the desktop sim.
+ * readings that straddle 2^32. The report needs a live scheduler, so the
+ * desktop sim checks it (see main_desktop.c); only its empty-output cases are
+ * tested here.
  */
 #include <stdint.h>
 
@@ -52,6 +53,29 @@ TEST(runtime_stats, repeated_reading_adds_nothing)
 
     (void)runtime_counter_update(&counter, 500U);
     CHECK(runtime_counter_update(&counter, 500U) == 0U);
+}
+
+TEST(runtime_stats, snapshot_is_empty_without_a_scheduler_or_buffer)
+{
+    RuntimeStatsEntry entries[RUNTIME_STATS_MAX_TASKS];
+    uint64_t          total = 123U;
+
+    CHECK(runtime_stats_snapshot(entries, RUNTIME_STATS_MAX_TASKS, &total) == 0U);
+    CHECK(total == 123U); /* left alone */
+    CHECK(runtime_stats_snapshot(NULL, RUNTIME_STATS_MAX_TASKS, NULL) == 0U);
+}
+
+TEST(runtime_stats, format_is_empty_without_a_scheduler_or_buffer)
+{
+    char buf[8] = "stale";
+
+    CHECK(runtime_stats_format(buf, sizeof(buf)) == 0U);
+    CHECK(buf[0] == '\0');
+    CHECK(runtime_stats_format(NULL, sizeof(buf)) == 0U);
+
+    buf[0] = 'x';
+    CHECK(runtime_stats_format(buf, 0U) == 0U);
+    CHECK(buf[0] == 'x'); /* no room, so nothing written */
 }
 
 TEST(runtime_stats, timing_macros_measure_a_block)

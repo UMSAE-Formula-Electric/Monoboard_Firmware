@@ -18,6 +18,7 @@
 #include "cli_core.h"
 #include "fw_info.h"
 #include "rtos_hooks.h"
+#include "runtime_stats.h"
 #include "task.h"
 #include "time_if.h"
 
@@ -99,19 +100,12 @@ static bool cmd_log(CliCore *core, int argc, char *argv[], CliOut *out)
     return true;
 }
 
-static bool cmd_boot(CliCore *core, int argc, char *argv[], CliOut *out)
+/* Print text that ends its lines with LF only; a terminal needs CR LF. */
+static void print_lines(CliOut *out, const char *text)
 {
-    const char *text = core->boot_report;
-    size_t      line_start;
-    size_t      pos;
+    size_t line_start = 0U;
+    size_t pos;
 
-    (void)argc;
-    (void)argv;
-    if ((text == NULL) || (text[0] == '\0')) {
-        return cli_fail(core, "unavailable: no boot report");
-    }
-    /* The report ends its lines with LF only; a terminal needs CR LF. */
-    line_start = 0U;
     for (pos = 0U; text[pos] != '\0'; pos++) {
         if (text[pos] == '\n') {
             cli_out_printf(out, "%.*s" CLI_EOL, (int)(pos - line_start), &text[line_start]);
@@ -121,6 +115,32 @@ static bool cmd_boot(CliCore *core, int argc, char *argv[], CliOut *out)
     if (pos > line_start) {
         cli_out_printf(out, "%.*s" CLI_EOL, (int)(pos - line_start), &text[line_start]);
     }
+}
+
+static bool cmd_boot(CliCore *core, int argc, char *argv[], CliOut *out)
+{
+    const char *text = core->boot_report;
+
+    (void)argc;
+    (void)argv;
+    if ((text == NULL) || (text[0] == '\0')) {
+        return cli_fail(core, "unavailable: no boot report");
+    }
+    print_lines(out, text);
+    return true;
+}
+
+static bool cmd_cpu(CliCore *core, int argc, char *argv[], CliOut *out)
+{
+    /* One line (under 48 characters) per task. Static: off the CLI stack. */
+    static char report[RUNTIME_STATS_MAX_TASKS * 48U];
+
+    (void)argc;
+    (void)argv;
+    if (runtime_stats_format(report, sizeof(report)) == 0U) {
+        return cli_fail(core, "unavailable: no run-time stats yet");
+    }
+    print_lines(out, report);
     return true;
 }
 
@@ -178,6 +198,7 @@ const CliCommand cli_commands[] = {
     {"help", "list commands", cmd_help, 0U},
     {"version", "firmware build identity", cmd_version, 0U},
     {"uptime", "milliseconds since boot", cmd_uptime, 0U},
+    {"cpu", "per-task CPU use since boot", cmd_cpu, 0U},
     {"log", "last 16 command lines", cmd_log, 0U},
     {"boot", "reset cause and last crash", cmd_boot, 0U},
     {"health", "CLI and RTOS counters", cmd_health, 0U},

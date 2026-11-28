@@ -264,6 +264,12 @@ TEST(cli_core, version_and_uptime_answer_key_value_lines)
     CHECK(ends_with(text_out(), "OK\r\nmb> "));
 }
 
+TEST(cli_core, cpu_fails_cleanly_without_a_scheduler)
+{
+    setup();
+    CHECK(ends_with(run("cpu\r"), "ERR unavailable: no run-time stats yet\r\nmb> "));
+}
+
 TEST(cli_core, extra_spaces_between_words_are_ignored)
 {
     setup();

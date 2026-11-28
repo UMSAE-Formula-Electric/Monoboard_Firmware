@@ -1,7 +1,7 @@
 /**
  * @file runtime_stats.h
- * @brief Time base for FreeRTOS run-time stats, and a per-task CPU report
- * for Healthrun (#38).
+ * @brief Time base for FreeRTOS run-time stats, and a per-task CPU report:
+ * numbers for Healthrun (#38), text for the debug CLI's `cpu` command.
  *
  * The time base is dwt_cycles() widened to 64 bits. The raw counter wraps
  * every ~24 s at 180 MHz, so FreeRTOSConfig.h points the kernel at
@@ -67,8 +67,9 @@ uint64_t runtime_stats_counter(void);
 
 /**
  * Copy every task's cumulative run time into @p out. Percentages over a
- * window are up to the caller: keep the last snapshot and subtract. Uses one
- * static scratch array, so only one task (Healthrun) may call it.
+ * window are up to the caller: keep the last snapshot and subtract. Safe from
+ * any task (not from an ISR): the scheduler is suspended while the shared
+ * scratch array is in use.
  * @param out        array to fill
  * @param max        capacity of @p out
  * @param total_out  receives the time base total at the snapshot; may be NULL
@@ -79,7 +80,10 @@ size_t runtime_stats_snapshot(RuntimeStatsEntry *out, size_t max, uint64_t *tota
 
 /**
  * Write a per-task table (name, run time in ms, percent) of the CPU use
- * since boot. Same single-caller rule as runtime_stats_snapshot().
+ * since boot. If the scheduler is running with more than
+ * #RUNTIME_STATS_MAX_TASKS tasks, writes one line saying so instead of the
+ * table. Formatting costs stack and time, so it belongs in the CLI task, not
+ * in Healthrun. Works in a static array: only one task may call it (the CLI).
  * @param buf  output; always NUL-terminated
  * @param len  size of @p buf
  * @return characters written, not counting the NUL

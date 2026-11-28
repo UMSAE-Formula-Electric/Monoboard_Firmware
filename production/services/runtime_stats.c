@@ -53,31 +53,56 @@ size_t runtime_stats_snapshot(RuntimeStatsEntry *out, size_t max, uint64_t *tota
         return 0U;
     }
 
+    /* The scratch array is shared: no other task may run until it is copied out. */
+    vTaskSuspendAll();
     count = uxTaskGetSystemState(scratch, RUNTIME_STATS_MAX_TASKS, &total);
     for (i = 0U; i < count; i++) {
         (void)strncpy(out[i].name, scratch[i].pcTaskName, sizeof(out[i].name) - 1U);
         out[i].name[sizeof(out[i].name) - 1U] = '\0';
         out[i].run_ticks                      = scratch[i].ulRunTimeCounter;
     }
+    (void)xTaskResumeAll();
     if (total_out != NULL) {
         *total_out = total;
     }
     return (size_t)count;
 }
 
+/* Say why there is no table, so a task count over the limit is not mistaken
+ * for an idle system. Not an assert: a diagnostics limit must not reset the
+ * MCU. */
+static size_t format_task_limit_warning(char *buf, size_t len, UBaseType_t tasks)
+{
+    const int wrote = snprintf(buf, len, "CPU report unavailable: %lu tasks, limit is %lu\n",
+                               (unsigned long)tasks, (unsigned long)RUNTIME_STATS_MAX_TASKS);
+
+    if (wrote < 0) {
+        return 0U;
+    }
+    return ((size_t)wrote < len) ? (size_t)wrote : (len - 1U);
+}
+
 size_t runtime_stats_format(char *buf, size_t len)
 {
-    RuntimeStatsEntry entries[RUNTIME_STATS_MAX_TASKS];
-    const uint64_t    ticks_per_ms = (uint64_t)dwt_cycles_per_us() * 1000U;
-    uint64_t          total        = 0U;
-    size_t            used         = 0U;
-    size_t            count;
-    size_t            i;
+    /* Static to keep it off the caller's stack; hence the single-caller rule. */
+    static RuntimeStatsEntry entries[RUNTIME_STATS_MAX_TASKS];
+    const uint64_t           ticks_per_ms = (uint64_t)dwt_cycles_per_us() * 1000U;
+    uint64_t                 total        = 0U;
+    size_t                   used         = 0U;
+    size_t                   count;
+    size_t                   i;
 
     if ((buf == NULL) || (len == 0U)) {
         return 0U;
     }
     buf[0] = '\0';
+
+    const UBaseType_t tasks = uxTaskGetNumberOfTasks();
+
+    if ((xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
+        && (tasks > RUNTIME_STATS_MAX_TASKS)) {
+        return format_task_limit_warning(buf, len, tasks);
+    }
 
     count = runtime_stats_snapshot(entries, RUNTIME_STATS_MAX_TASKS, &total);
     if ((count == 0U) || (total == 0U)) {
