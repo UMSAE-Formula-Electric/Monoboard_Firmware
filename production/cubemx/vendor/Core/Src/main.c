@@ -59,7 +59,11 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+/* Provide an empty default for builds without a board-specific callback.
+ * On the Monoboard, board_stm32.c overrides this function to record clock setup failures. */
+__weak void cubemx_error_callback(void)
+{
+}
 /* USER CODE END 0 */
 
 /**
@@ -144,6 +148,8 @@ void Error_Handler(void)
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
+  /* If clock setup failed, let the board save the reason before entering the infinite loop. */
+  cubemx_error_callback();
   while (1)
   {
   }

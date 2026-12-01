@@ -53,7 +53,8 @@ extern "C" {
 void Error_Handler(void);
 
 /* USER CODE BEGIN EFP */
-
+/* Declare the callback so the error handler and the board code use the same function signature. */
+void cubemx_error_callback(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
