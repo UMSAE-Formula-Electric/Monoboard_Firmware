@@ -30,7 +30,7 @@ typedef enum {
 static volatile ClockPostResult boot_clock_result = CLOCK_POST_NOT_RUN;
 
 /* These are provided by the CubeMX-generated code. */
-void SystemClock_Config(void);
+void                     SystemClock_Config(void);
 extern TIM_HandleTypeDef htim6;
 
 void TIM6_DAC_IRQHandler(void);
