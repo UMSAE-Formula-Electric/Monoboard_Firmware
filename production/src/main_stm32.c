@@ -48,15 +48,18 @@ static const RtosSystemDrivers stm32_drivers = {
 
 int main(void)
 {
+    /* Save and clear the reset flags before clock setup can stop the boot. */
+    fault_stm32_boot();
+
     board_stm32_init();
 
     /* The core clock is final now; now_us() only reads the enabled counter. */
     time_stm32_init();
 
-    /* First: from here on a configASSERT / stack overflow resets the MCU
-     * through fatal_stm32 instead of spinning until the watchdog bites. */
+    /* Install the handler for FreeRTOS assertions and stack overflows. */
     rtos_hooks_install(&fatal_stm32);
-    fault_stm32_boot();
+
+    /* Build the boot report using the reset information saved earlier. */
     (void)fault_stm32_format_boot_report(boot_report, sizeof(boot_report), fw_info_get()->version);
     cli_set_boot_report(boot_report);
 
