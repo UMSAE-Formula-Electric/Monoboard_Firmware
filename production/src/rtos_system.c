@@ -33,6 +33,8 @@
 #include "can_ids.h"
 #include "can_router_service.h"
 #include "cli_service.h"
+#include "healthrun.h"
+#include "healthrun_rtos.h"
 #include "service_stubs.h"
 #include "task.h"
 
@@ -126,6 +128,17 @@ static StackType_t  cli_stack[CLI_STACK_WORDS];
 static BootService      boot_svc;
 static CanRouterService can_router_svc;
 static CliService       cli_svc;
+static HealthrunCtx     healthrun_svc;
+static HealthrunRtosProvider healthrun_rtos_provider;
+
+typedef struct {
+    CanRouterBus bus;
+} HealthrunCanQueueContext;
+
+static HealthrunCanQueueContext healthrun_can_queue_contexts[CAN_ROUTER_BUS_COUNT] = {
+    [CAN_ROUTER_BUS_MAIN] = {.bus = CAN_ROUTER_BUS_MAIN},
+    [CAN_ROUTER_BUS_SENSOR] = {.bus = CAN_ROUTER_BUS_SENSOR},
+};
 
 /* -------------------------------------------------------------------------
  * Wiring
@@ -144,9 +157,10 @@ typedef struct {
     IfStatus (*init)(void *ctx); /* once, in the task, before the first step; may be NULL */
     void (*step)(void *ctx);
     uint32_t period_ms;
+    volatile uint32_t deadline_misses;
 } PeriodicTask;
 
-static const PeriodicTask can_router_task = {
+static PeriodicTask can_router_task = {
     .ctx       = &can_router_svc,
     .init      = can_router_service_init,
     .step      = vCANRouterServiceStep,
@@ -154,33 +168,35 @@ static const PeriodicTask can_router_task = {
 };
 
 /* Stub services take no context yet: ctx and init stay NULL. */
-static const PeriodicTask pedal_task = {
+static PeriodicTask pedal_task = {
     .step      = vPedalServiceStep,
     .period_ms = PEDAL_PERIOD_MS,
 };
-static const PeriodicTask mc_task = {
+static PeriodicTask mc_task = {
     .step      = vMotorcontrollerServiceStep,
     .period_ms = MC_PERIOD_MS,
 };
-static const PeriodicTask bms_task = {
+static PeriodicTask bms_task = {
     .step      = vBMSServiceStep,
     .period_ms = BMS_PERIOD_MS,
 };
-static const PeriodicTask imd_task = {
+static PeriodicTask imd_task = {
     .step      = vIMDServiceStep,
     .period_ms = IMD_PERIOD_MS,
 };
-static const PeriodicTask healthrun_task = {
+static PeriodicTask healthrun_task = {
+    .ctx       = &healthrun_svc,
+    .init      = healthrun_service_init,
     .step      = vHealthrunServiceStep,
     .period_ms = HEALTHRUN_PERIOD_MS,
 };
-static const PeriodicTask boot_task = {
+static PeriodicTask boot_task = {
     .ctx       = &boot_svc,
     .init      = boot_service_init,
     .step      = vBootServiceStep,
     .period_ms = BOOT_PERIOD_MS,
 };
-static const PeriodicTask cli_task = {
+static PeriodicTask cli_task = {
     .ctx       = &cli_svc,
     .init      = cli_service_init,
     .step      = vCliServiceStep,
@@ -196,14 +212,32 @@ static bool cli_is_safe_state(void)
     return false;
 }
 
+static bool healthrun_read_can_queue(void *ctx, uint32_t *depth, uint32_t *peak_depth,
+                                     uint32_t *capacity)
+{
+    const HealthrunCanQueueContext *queue_ctx = (const HealthrunCanQueueContext *)ctx;
+    CanRouterQueueStats             stats;
+
+    if ((queue_ctx == NULL) || (depth == NULL) || (peak_depth == NULL) || (capacity == NULL)
+        || !can_router_get_queue_stats(queue_ctx->bus, &stats)) {
+        return false;
+    }
+
+    *depth = stats.depth;
+    *peak_depth = stats.peak_depth;
+    *capacity = stats.capacity;
+    return true;
+}
+
 /* Body shared by every periodic service. vTaskDelayUntil keeps the period
  * fixed: the step's own run time does not stretch it. */
 /* cppcheck-suppress constParameterCallback ; signature fixed by TaskFunction_t */
 static void periodic_task(void *param)
 {
-    const PeriodicTask *task  = (const PeriodicTask *)param;
+    PeriodicTask       *task  = (PeriodicTask *)param;
     const TickType_t    delay = pdMS_TO_TICKS(task->period_ms);
     TickType_t          last_wake;
+    bool                first_iteration = true;
 
     /* A failed init is a wiring bug, not a runtime condition: assert (and
      * reset the MCU) rather than run the service on a dead driver. */
@@ -215,16 +249,48 @@ static void periodic_task(void *param)
 
     last_wake = xTaskGetTickCount();
     for (;;) {
+        if (!first_iteration && ((TickType_t)(xTaskGetTickCount() - last_wake) > 0U)) {
+            task->deadline_misses++;
+        }
         task->step(task->ctx);
         vTaskDelayUntil(&last_wake, delay);
+        first_iteration = false;
     }
 }
 
-bool rtos_system_create(const RtosSystemDrivers *drivers)
+static bool create_monitored_task(TaskFunction_t entry, const char *name,
+                                  configSTACK_DEPTH_TYPE stack_depth, void *param,
+                                  UBaseType_t priority, StackType_t *stack,
+                                  StaticTask_t *tcb, volatile uint32_t *deadline_misses)
+{
+    TaskHandle_t task = xTaskCreateStatic(entry, name, stack_depth, param, priority, stack, tcb);
+
+    return (task != NULL)
+           && (healthrun_rtos_register_task(&healthrun_rtos_provider, task, deadline_misses)
+               == IF_OK);
+}
+
+bool rtos_system_create(const RtosSystemDrivers *drivers, WdgResetCause reset_cause)
 {
     if (drivers == NULL) {
         return false;
     }
+
+    healthrun_rtos_provider_init(&healthrun_rtos_provider, reset_cause);
+    if ((healthrun_rtos_register_queue(&healthrun_rtos_provider, "can_main_tx",
+                                       healthrun_read_can_queue,
+                                       &healthrun_can_queue_contexts[CAN_ROUTER_BUS_MAIN])
+         != IF_OK)
+        || (healthrun_rtos_register_queue(
+                &healthrun_rtos_provider, "can_sensor_tx", healthrun_read_can_queue,
+                &healthrun_can_queue_contexts[CAN_ROUTER_BUS_SENSOR])
+            != IF_OK)) {
+        return false;
+    }
+    healthrun_svc.stats_ctx = &healthrun_rtos_provider;
+    healthrun_svc.collect = healthrun_rtos_collect;
+    healthrun_svc.publisher_ctx = NULL;
+    healthrun_svc.publish = NULL;
 
     /* Inject each service's drivers before its task can run. (The boot
      * service currently needs none; see boot_service.h.) */
@@ -254,56 +320,66 @@ bool rtos_system_create(const RtosSystemDrivers *drivers)
     can_router_svc.heartbeat.every_steps = CAN_HEARTBEAT_PERIOD_MS / CAN_ROUTER_PERIOD_MS;
 #endif
 
-    if (xTaskCreateStatic(periodic_task, "boot", (configSTACK_DEPTH_TYPE)BOOT_STACK_WORDS,
-                          (void *)&boot_task, BOOT_PRIORITY, boot_stack, &boot_tcb)
-        == NULL) {
+    if (!create_monitored_task(periodic_task, "boot", (configSTACK_DEPTH_TYPE)BOOT_STACK_WORDS,
+                               (void *)&boot_task, BOOT_PRIORITY, boot_stack, &boot_tcb,
+                               &boot_task.deadline_misses)) {
         return false;
     }
 
-    if (xTaskCreateStatic(periodic_task, "can_router",
-                          (configSTACK_DEPTH_TYPE)CAN_ROUTER_STACK_WORDS, (void *)&can_router_task,
-                          CAN_ROUTER_PRIORITY, can_router_stack, &can_router_tcb)
-        == NULL) {
+    if (!create_monitored_task(periodic_task, "can_router",
+                               (configSTACK_DEPTH_TYPE)CAN_ROUTER_STACK_WORDS,
+                               (void *)&can_router_task, CAN_ROUTER_PRIORITY, can_router_stack,
+                               &can_router_tcb, &can_router_task.deadline_misses)) {
         return false;
     }
 
-    if (xTaskCreateStatic(periodic_task, "pedal", (configSTACK_DEPTH_TYPE)PEDAL_STACK_WORDS,
-                          (void *)&pedal_task, PEDAL_PRIORITY, pedal_stack, &pedal_tcb)
-        == NULL) {
+    if (!create_monitored_task(periodic_task, "pedal", (configSTACK_DEPTH_TYPE)PEDAL_STACK_WORDS,
+                               (void *)&pedal_task, PEDAL_PRIORITY, pedal_stack, &pedal_tcb,
+                               &pedal_task.deadline_misses)) {
         return false;
     }
 
-    if (xTaskCreateStatic(periodic_task, "mc", (configSTACK_DEPTH_TYPE)MC_STACK_WORDS,
-                          (void *)&mc_task, MC_PRIORITY, mc_stack, &mc_tcb)
-        == NULL) {
+    if (!create_monitored_task(periodic_task, "mc", (configSTACK_DEPTH_TYPE)MC_STACK_WORDS,
+                               (void *)&mc_task, MC_PRIORITY, mc_stack, &mc_tcb,
+                               &mc_task.deadline_misses)) {
         return false;
     }
 
-    if (xTaskCreateStatic(periodic_task, "bms", (configSTACK_DEPTH_TYPE)BMS_STACK_WORDS,
-                          (void *)&bms_task, BMS_PRIORITY, bms_stack, &bms_tcb)
-        == NULL) {
+    if (!create_monitored_task(periodic_task, "bms", (configSTACK_DEPTH_TYPE)BMS_STACK_WORDS,
+                               (void *)&bms_task, BMS_PRIORITY, bms_stack, &bms_tcb,
+                               &bms_task.deadline_misses)) {
         return false;
     }
 
-    if (xTaskCreateStatic(periodic_task, "imd", (configSTACK_DEPTH_TYPE)IMD_STACK_WORDS,
-                          (void *)&imd_task, IMD_PRIORITY, imd_stack, &imd_tcb)
-        == NULL) {
+    if (!create_monitored_task(periodic_task, "imd", (configSTACK_DEPTH_TYPE)IMD_STACK_WORDS,
+                               (void *)&imd_task, IMD_PRIORITY, imd_stack, &imd_tcb,
+                               &imd_task.deadline_misses)) {
         return false;
     }
 
 
-    if (xTaskCreateStatic(periodic_task, "healthrun", (configSTACK_DEPTH_TYPE)HEALTHRUN_STACK_WORDS,
-                          (void *)&healthrun_task, HEALTHRUN_PRIORITY, healthrun_stack,
-                          &healthrun_tcb)
-        == NULL) {
+    if (!create_monitored_task(periodic_task, "healthrun",
+                               (configSTACK_DEPTH_TYPE)HEALTHRUN_STACK_WORDS,
+                               (void *)&healthrun_task, HEALTHRUN_PRIORITY, healthrun_stack,
+                               &healthrun_tcb, &healthrun_task.deadline_misses)) {
         return false;
     }
 
-    if (xTaskCreateStatic(periodic_task, "cli", (configSTACK_DEPTH_TYPE)CLI_STACK_WORDS,
-                          (void *)&cli_task, CLI_PRIORITY, cli_stack, &cli_tcb)
-        == NULL) {
+    if (!create_monitored_task(periodic_task, "cli", (configSTACK_DEPTH_TYPE)CLI_STACK_WORDS,
+                               (void *)&cli_task, CLI_PRIORITY, cli_stack, &cli_tcb,
+                               &cli_task.deadline_misses)) {
         return false;
     }
 
     return true;
+}
+
+bool rtos_system_register_monitored_task(TaskHandle_t task, volatile uint32_t *deadline_misses)
+{
+    return healthrun_rtos_register_task(&healthrun_rtos_provider, task, deadline_misses) == IF_OK;
+}
+
+IfStatus rtos_system_copy_latest_health_report(HealthReport *out)
+{
+    return healthrun_copy_latest_report(&healthrun_svc, out);
 }

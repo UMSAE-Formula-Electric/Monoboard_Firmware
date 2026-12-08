@@ -9,6 +9,7 @@
 #ifndef __IASMARM__
 #include <stdint.h>
 extern uint32_t SystemCoreClock;
+extern uint32_t now_us(void);
 #endif
 
 #define configUSE_PREEMPTION                     1
@@ -51,7 +52,9 @@ extern uint32_t SystemCoreClock;
 #define configUSE_DAEMON_TASK_STARTUP_HOOK        0
 #define configUSE_TRACE_FACILITY                  0
 #define configUSE_STATS_FORMATTING_FUNCTIONS      0
-#define configGENERATE_RUN_TIME_STATS             0
+#define configGENERATE_RUN_TIME_STATS             1
+#define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS()  ((void)0)
+#define portGET_RUN_TIME_COUNTER_VALUE()           now_us()
 
 #define configUSE_TIMERS                          1
 #define configTIMER_TASK_PRIORITY                 (configMAX_PRIORITIES - 1)
@@ -71,6 +74,7 @@ extern uint32_t SystemCoreClock;
 #define INCLUDE_xTaskGetSchedulerState            1
 #define INCLUDE_xTaskGetCurrentTaskHandle         1
 #define INCLUDE_uxTaskGetStackHighWaterMark       1
+#define INCLUDE_uxTaskGetStackHighWaterMark2      1
 #define INCLUDE_xTaskGetIdleTaskHandle            1
 #define INCLUDE_eTaskGetState                     1
 #define INCLUDE_xTimerPendFunctionCall            1

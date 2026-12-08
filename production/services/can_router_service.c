@@ -25,6 +25,7 @@ typedef struct {
     QueueHandle_t  tx_queue;
     StaticQueue_t  tx_queue_struct;
     uint8_t        tx_queue_storage[CAN_ROUTER_TX_QUEUE_DEPTH * sizeof(CanFrame)];
+    uint32_t       tx_queue_peak_depth;
     CanRouterStats stats;
 } RouterBus;
 
@@ -76,9 +77,11 @@ static bool prepare_tx_queue(RouterBus *bus)
     if (bus->tx_queue == NULL) {
         bus->tx_queue = xQueueCreateStatic(CAN_ROUTER_TX_QUEUE_DEPTH, sizeof(CanFrame),
                                            bus->tx_queue_storage, &bus->tx_queue_struct);
+        bus->tx_queue_peak_depth = 0U;
         return bus->tx_queue != NULL;
     }
     (void)xQueueReset(bus->tx_queue);
+    bus->tx_queue_peak_depth = 0U;
     return true;
 }
 
@@ -117,17 +120,27 @@ IfStatus can_router_service_init(void *ctx)
 IfStatus can_router_send(CanRouterBus bus, const CanFrame *frame)
 {
     RouterBus *state;
+    BaseType_t queued;
 
     if (frame == NULL || !bus_is_valid(bus) || !router_ready) {
         return IF_HW_FAULT;
     }
 
     state = &router_buses[bus];
-    if (xQueueSend(state->tx_queue, frame, 0) != pdTRUE) {
+    taskENTER_CRITICAL();
+    queued = xQueueSend(state->tx_queue, frame, 0);
+    if (queued == pdTRUE) {
+        const uint32_t depth = (uint32_t)uxQueueMessagesWaiting(state->tx_queue);
+
+        if (depth > state->tx_queue_peak_depth) {
+            state->tx_queue_peak_depth = depth;
+        }
+    } else {
         /* Drop policy: the new frame goes, the queued ones stay. */
-        taskENTER_CRITICAL();
         state->stats.tx_dropped++;
-        taskEXIT_CRITICAL();
+    }
+    taskEXIT_CRITICAL();
+    if (queued != pdTRUE) {
         return IF_BUSY;
     }
     return IF_OK;
@@ -146,6 +159,31 @@ bool can_router_get_stats(CanRouterBus bus, CanRouterStats *out)
     /* A consistent snapshot: tx_dropped is written from other tasks. */
     taskENTER_CRITICAL();
     *out = router_buses[bus].stats;
+    taskEXIT_CRITICAL();
+    return true;
+}
+
+bool can_router_get_queue_stats(CanRouterBus bus, CanRouterQueueStats *out)
+{
+    RouterBus *state;
+
+    if ((out == NULL) || !bus_is_valid(bus)) {
+        if (out != NULL) {
+            (void)memset(out, 0, sizeof(*out));
+        }
+        return false;
+    }
+
+    state = &router_buses[bus];
+    if (state->tx_queue == NULL) {
+        (void)memset(out, 0, sizeof(*out));
+        return false;
+    }
+
+    taskENTER_CRITICAL();
+    out->depth = (uint32_t)uxQueueMessagesWaiting(state->tx_queue);
+    out->peak_depth = state->tx_queue_peak_depth;
+    out->capacity = CAN_ROUTER_TX_QUEUE_DEPTH;
     taskEXIT_CRITICAL();
     return true;
 }
@@ -203,7 +241,9 @@ static void drain_tx(CanRouterBus bus)
         if (status == IF_BUSY) {
             return; /* all mailboxes full: retry next step */
         }
+        taskENTER_CRITICAL();
         (void)xQueueReceive(state->tx_queue, &frame, 0);
+        taskEXIT_CRITICAL();
         if (status == IF_OK) {
             state->stats.tx_frames++;
         } else {
