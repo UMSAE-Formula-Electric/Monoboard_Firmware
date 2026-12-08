@@ -69,9 +69,9 @@
  * stack; this buffer only holds port bookkeeping, so the minimum is fine. */
 #define SIM_STACK_WORDS ((configSTACK_DEPTH_TYPE)configMINIMAL_STACK_SIZE)
 
-#define SIM_PROBE_PERIOD_MS 10U
-#define SIM_CTRL_REPORT_MS  1000U
-#define SIM_STRESS_BUSY_MS  150U
+#define SIM_PROBE_PERIOD_MS  10U
+#define SIM_CTRL_REPORT_MS   1000U
+#define SIM_STRESS_BUSY_MS   150U
 #define SIM_STRESS_PERIOD_MS 100U
 
 /* -------------------------------------------------------------------------
@@ -114,7 +114,7 @@ static StackType_t  sim_stress_stack[SIM_STACK_WORDS];
 
 static void sim_probe_task(void *param)
 {
-    TickType_t wake = xTaskGetTickCount();
+    TickType_t wake            = xTaskGetTickCount();
     bool       first_iteration = true;
 
     (void)param;
@@ -130,7 +130,7 @@ static void sim_probe_task(void *param)
 
 static void sim_healthrun_stress_task(void *param)
 {
-    TickType_t wake = xTaskGetTickCount();
+    TickType_t wake            = xTaskGetTickCount();
     bool       first_iteration = true;
 
     (void)param;
@@ -141,9 +141,8 @@ static void sim_healthrun_stress_task(void *param)
             sim_stress_deadline_misses++;
         }
         first_iteration = false;
-        busy_start = xTaskGetTickCount();
-        while ((TickType_t)(xTaskGetTickCount() - busy_start)
-               < pdMS_TO_TICKS(SIM_STRESS_BUSY_MS)) {
+        busy_start      = xTaskGetTickCount();
+        while ((TickType_t)(xTaskGetTickCount() - busy_start) < pdMS_TO_TICKS(SIM_STRESS_BUSY_MS)) {
             sim_stress_work++;
         }
         vTaskDelay(pdMS_TO_TICKS(1U));
@@ -153,8 +152,8 @@ static void sim_healthrun_stress_task(void *param)
 
 static void sim_ctrl_task(void *param)
 {
-    TickType_t wake       = xTaskGetTickCount();
-    uint32_t   elapsed_ms = 0U;
+    TickType_t wake            = xTaskGetTickCount();
+    uint32_t   elapsed_ms      = 0U;
     bool       first_iteration = true;
 
     (void)param;
@@ -162,7 +161,7 @@ static void sim_ctrl_task(void *param)
         if (!first_iteration && ((TickType_t)(xTaskGetTickCount() - wake) > 0U)) {
             sim_ctrl_deadline_misses++;
         }
-        first_iteration = false;
+        first_iteration  = false;
         uint32_t step_ms = SIM_CTRL_REPORT_MS;
 
         if ((sim_duration_ms != 0U) && ((sim_duration_ms - elapsed_ms) < step_ms)) {
@@ -202,10 +201,10 @@ static bool sim_create_sim_tasks(void)
     TaskHandle_t ctrl;
     TaskHandle_t probe;
 
-    ctrl = xTaskCreateStatic(sim_ctrl_task, "sim_ctrl", SIM_STACK_WORDS, NULL, SIM_CTRL_PRIORITY,
-                             sim_ctrl_stack, &sim_ctrl_tcb);
-    probe = xTaskCreateStatic(sim_probe_task, "sim_probe", SIM_STACK_WORDS, NULL, SIM_PROBE_PRIORITY,
-                              sim_probe_stack, &sim_probe_tcb);
+    ctrl  = xTaskCreateStatic(sim_ctrl_task, "sim_ctrl", SIM_STACK_WORDS, NULL, SIM_CTRL_PRIORITY,
+                              sim_ctrl_stack, &sim_ctrl_tcb);
+    probe = xTaskCreateStatic(sim_probe_task, "sim_probe", SIM_STACK_WORDS, NULL,
+                              SIM_PROBE_PRIORITY, sim_probe_stack, &sim_probe_tcb);
     if ((ctrl == NULL) || (probe == NULL)
         || !rtos_system_register_monitored_task(ctrl, &sim_ctrl_deadline_misses)
         || !rtos_system_register_monitored_task(probe, &sim_probe_deadline_misses)) {
@@ -213,9 +212,9 @@ static bool sim_create_sim_tasks(void)
     }
 
     if (sim_healthrun_stress) {
-        TaskHandle_t stress = xTaskCreateStatic(
-            sim_healthrun_stress_task, "health_stress", SIM_STACK_WORDS, NULL,
-            tskIDLE_PRIORITY + 1U, sim_stress_stack, &sim_stress_tcb);
+        TaskHandle_t stress = xTaskCreateStatic(sim_healthrun_stress_task, "health_stress",
+                                                SIM_STACK_WORDS, NULL, tskIDLE_PRIORITY + 1U,
+                                                sim_stress_stack, &sim_stress_tcb);
 
         return (stress != NULL)
                && rtos_system_register_monitored_task(stress, &sim_stress_deadline_misses);
@@ -284,14 +283,13 @@ int main(int argc, char **argv)
         HealthReport report;
         bool         queues_ready = false;
         bool         stress_ready = !sim_healthrun_stress;
-        const bool  report_ready =
-            (rtos_system_copy_latest_health_report(&report) == IF_OK)
-            && (report.task_count > 0U)
-            && ((report.valid_metrics & HEALTH_REPORT_METRIC_UPTIME) != 0U)
-            && ((report.valid_metrics & HEALTH_REPORT_METRIC_STACK) != 0U);
+        const bool   report_ready = (rtos_system_copy_latest_health_report(&report) == IF_OK)
+                                  && (report.task_count > 0U)
+                                  && ((report.valid_metrics & HEALTH_REPORT_METRIC_UPTIME) != 0U)
+                                  && ((report.valid_metrics & HEALTH_REPORT_METRIC_STACK) != 0U);
         if (report_ready) {
-            bool main_queue_seen = false;
-            bool sensor_queue_seen = false;
+            bool     main_queue_seen   = false;
+            bool     sensor_queue_seen = false;
             uint32_t i;
 
             for (i = 0U; i < report.queue_count; i++) {

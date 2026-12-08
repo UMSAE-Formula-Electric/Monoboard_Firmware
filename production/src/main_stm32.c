@@ -63,8 +63,8 @@ int main(void)
     /* SEAM: watchdog init goes here once a service kicks it (#38): it must
      * run before the scheduler starts. Every other driver is brought up by
      * its service's init hook in rtos_system.c, inside the service's task. */
-    const bool created = rtos_system_create(
-        &stm32_drivers, reset_cause_to_wdg(fault_stm32_reset_cause()));
+    const bool created = rtos_system_create(&stm32_drivers,
+                                            reset_cause_to_wdg(fault_stm32_reset_cause()));
     configASSERT(created);
 
     vTaskStartScheduler();

@@ -280,10 +280,10 @@ TEST(can_router_service, send_goes_out_on_its_bus_in_order)
 
 TEST(can_router_service, full_tx_queue_drops_new_frame_and_keeps_queued_ones)
 {
-    CanFrame           frame;
-    CanFrame           out;
+    CanFrame            frame;
+    CanFrame            out;
     CanRouterQueueStats queue_stats;
-    uint32_t           i;
+    uint32_t            i;
 
     CHECK(start());
     for (i = 0U; i < CAN_ROUTER_TX_QUEUE_DEPTH; i++) {

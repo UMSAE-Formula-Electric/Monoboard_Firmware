@@ -80,12 +80,12 @@ IfStatus healthrun_service_init(void *ctx)
         return IF_HW_FAULT;
     }
 
-    svc->active_report = 0U;
+    svc->active_report     = 0U;
     svc->report_readers[0] = 0U;
     svc->report_readers[1] = 0U;
-    svc->report_ready = false;
-    svc->last_status = IF_OK;
-    svc->ready = true;
+    svc->report_ready      = false;
+    svc->last_status       = IF_OK;
+    svc->ready             = true;
     return IF_OK;
 }
 
@@ -126,8 +126,8 @@ IfStatus healthrun_collect_report(HealthrunCtx *ctx)
 
     taskENTER_CRITICAL();
     ctx->active_report = write_index;
-    ctx->report_ready = true;
-    ctx->last_status = IF_OK;
+    ctx->report_ready  = true;
+    ctx->last_status   = IF_OK;
     taskEXIT_CRITICAL();
     return IF_OK;
 }
@@ -151,7 +151,7 @@ IfStatus healthrun_copy_latest_report(HealthrunCtx *ctx, HealthReport *out)
     return IF_OK;
 }
 
-IfStatus healthrun_get_last_status(HealthrunCtx *ctx)
+IfStatus healthrun_get_last_status(const HealthrunCtx *ctx)
 {
     IfStatus status;
 

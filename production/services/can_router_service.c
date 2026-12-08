@@ -75,8 +75,8 @@ static bool context_is_valid(const CanRouterService *svc)
 static bool prepare_tx_queue(RouterBus *bus)
 {
     if (bus->tx_queue == NULL) {
-        bus->tx_queue = xQueueCreateStatic(CAN_ROUTER_TX_QUEUE_DEPTH, sizeof(CanFrame),
-                                           bus->tx_queue_storage, &bus->tx_queue_struct);
+        bus->tx_queue            = xQueueCreateStatic(CAN_ROUTER_TX_QUEUE_DEPTH, sizeof(CanFrame),
+                                                      bus->tx_queue_storage, &bus->tx_queue_struct);
         bus->tx_queue_peak_depth = 0U;
         return bus->tx_queue != NULL;
     }
@@ -181,9 +181,9 @@ bool can_router_get_queue_stats(CanRouterBus bus, CanRouterQueueStats *out)
     }
 
     taskENTER_CRITICAL();
-    out->depth = (uint32_t)uxQueueMessagesWaiting(state->tx_queue);
+    out->depth      = (uint32_t)uxQueueMessagesWaiting(state->tx_queue);
     out->peak_depth = state->tx_queue_peak_depth;
-    out->capacity = CAN_ROUTER_TX_QUEUE_DEPTH;
+    out->capacity   = CAN_ROUTER_TX_QUEUE_DEPTH;
     taskEXIT_CRITICAL();
     return true;
 }

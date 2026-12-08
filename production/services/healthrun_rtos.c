@@ -13,17 +13,17 @@
 static HealthReportResetCause report_reset_cause(WdgResetCause cause)
 {
     switch (cause) {
-    case WDG_RESET_CAUSE_POWER_ON:
-        return HEALTH_REPORT_RESET_POWER_ON;
-    case WDG_RESET_CAUSE_PIN:
-        return HEALTH_REPORT_RESET_PIN;
-    case WDG_RESET_CAUSE_WATCHDOG:
-        return HEALTH_REPORT_RESET_WATCHDOG;
-    case WDG_RESET_CAUSE_SOFTWARE:
-        return HEALTH_REPORT_RESET_SOFTWARE;
-    case WDG_RESET_CAUSE_UNKNOWN:
-    default:
-        return HEALTH_REPORT_RESET_UNKNOWN;
+        case WDG_RESET_CAUSE_POWER_ON:
+            return HEALTH_REPORT_RESET_POWER_ON;
+        case WDG_RESET_CAUSE_PIN:
+            return HEALTH_REPORT_RESET_PIN;
+        case WDG_RESET_CAUSE_WATCHDOG:
+            return HEALTH_REPORT_RESET_WATCHDOG;
+        case WDG_RESET_CAUSE_SOFTWARE:
+            return HEALTH_REPORT_RESET_SOFTWARE;
+        case WDG_RESET_CAUSE_UNKNOWN:
+        default:
+            return HEALTH_REPORT_RESET_UNKNOWN;
     }
 }
 
@@ -42,8 +42,7 @@ static bool copy_task_name(char destination[HEALTH_REPORT_NAME_LENGTH], const ch
     return true;
 }
 
-void healthrun_rtos_provider_init(HealthrunRtosProvider *provider,
-                                  WdgResetCause reset_cause)
+void healthrun_rtos_provider_init(HealthrunRtosProvider *provider, WdgResetCause reset_cause)
 {
     if (provider != NULL) {
         (void)memset(provider, 0, sizeof(*provider));
@@ -51,8 +50,9 @@ void healthrun_rtos_provider_init(HealthrunRtosProvider *provider,
     }
 }
 
-IfStatus healthrun_rtos_register_task(HealthrunRtosProvider *provider, TaskHandle_t task,
-                                      volatile uint32_t *deadline_misses)
+IfStatus healthrun_rtos_register_task(HealthrunRtosProvider *provider,
+                                      TaskHandle_t           task,
+                                      volatile uint32_t     *deadline_misses)
 {
     uint32_t i;
 
@@ -65,8 +65,7 @@ IfStatus healthrun_rtos_register_task(HealthrunRtosProvider *provider, TaskHandl
 
     for (i = 0U; i < provider->task_count; i++) {
         if (provider->tasks[i].handle == task) {
-            if ((provider->tasks[i].deadline_misses != NULL)
-                && (deadline_misses != NULL)
+            if ((provider->tasks[i].deadline_misses != NULL) && (deadline_misses != NULL)
                 && (provider->tasks[i].deadline_misses != deadline_misses)) {
                 return IF_HW_FAULT;
             }
@@ -81,14 +80,16 @@ IfStatus healthrun_rtos_register_task(HealthrunRtosProvider *provider, TaskHandl
         return IF_HW_FAULT;
     }
 
-    provider->tasks[provider->task_count].handle = task;
+    provider->tasks[provider->task_count].handle          = task;
     provider->tasks[provider->task_count].deadline_misses = deadline_misses;
     provider->task_count++;
     return IF_OK;
 }
 
-IfStatus healthrun_rtos_register_queue(HealthrunRtosProvider *provider, const char *name,
-                                       HealthrunQueueReadFn read, void *ctx)
+IfStatus healthrun_rtos_register_queue(HealthrunRtosProvider *provider,
+                                       const char            *name,
+                                       HealthrunQueueReadFn   read,
+                                       const void            *ctx)
 {
     uint32_t i;
     size_t   name_length = 0U;
@@ -115,7 +116,7 @@ IfStatus healthrun_rtos_register_queue(HealthrunRtosProvider *provider, const ch
     }
 
     (void)memcpy(provider->queues[provider->queue_count].name, name, name_length + 1U);
-    provider->queues[provider->queue_count].ctx = ctx;
+    provider->queues[provider->queue_count].ctx  = ctx;
     provider->queues[provider->queue_count].read = read;
     provider->queue_count++;
     return IF_OK;
@@ -123,7 +124,7 @@ IfStatus healthrun_rtos_register_queue(HealthrunRtosProvider *provider, const ch
 
 static IfStatus register_kernel_tasks(HealthrunRtosProvider *provider, TaskHandle_t *idle_task)
 {
-    TaskHandle_t idle = xTaskGetIdleTaskHandle();
+    TaskHandle_t idle  = xTaskGetIdleTaskHandle();
     TaskHandle_t timer = xTimerGetTimerDaemonTaskHandle();
 
     *idle_task = idle;
@@ -149,13 +150,12 @@ static uint32_t percent_of_total(configRUN_TIME_COUNTER_TYPE runtime,
 
 IfStatus healthrun_rtos_collect(void *ctx, HealthReport *out)
 {
-    HealthrunRtosProvider *provider = (HealthrunRtosProvider *)ctx;
-    TaskHandle_t           idle_task = NULL;
-    uint32_t               i;
-    configRUN_TIME_COUNTER_TYPE total_runtime = 0U;
-    bool                   all_cpu_valid = true;
-    bool                   idle_cpu_valid = false;
-    bool                   deadlines_valid = false;
+    HealthrunRtosProvider      *provider  = (HealthrunRtosProvider *)ctx;
+    TaskHandle_t                idle_task = NULL;
+    uint32_t                    i;
+    configRUN_TIME_COUNTER_TYPE total_runtime   = 0U;
+    bool                        all_cpu_valid   = true;
+    bool                        deadlines_valid = false;
 
     if ((provider == NULL) || (out == NULL)) {
         return IF_HW_FAULT;
@@ -172,28 +172,28 @@ IfStatus healthrun_rtos_collect(void *ctx, HealthReport *out)
         return IF_HW_FAULT;
     }
 
-    out->uptime_ms = now_ms();
-    out->valid_metrics = HEALTH_REPORT_METRIC_UPTIME | HEALTH_REPORT_METRIC_STACK;
-    out->task_count = provider->task_count;
+    out->uptime_ms                = now_ms();
+    out->valid_metrics            = HEALTH_REPORT_METRIC_UPTIME | HEALTH_REPORT_METRIC_STACK;
+    out->task_count               = provider->task_count;
     out->worst_stack_margin_words = UINT32_MAX;
-    out->reset_cause = provider->reset_cause;
+    out->reset_cause              = provider->reset_cause;
     if (provider->reset_cause != HEALTH_REPORT_RESET_UNKNOWN) {
         out->valid_metrics |= HEALTH_REPORT_METRIC_RESET_CAUSE;
     }
 
     for (i = 0U; i < provider->task_count; i++) {
-        HealthrunTaskEntry *entry = &provider->tasks[i];
+        HealthrunTaskEntry *entry       = &provider->tasks[i];
         HealthTaskReport   *task_report = &out->tasks[i];
-        const char         *name = pcTaskGetName(entry->handle);
-        uint32_t stack_margin;
+        const char         *name        = pcTaskGetName(entry->handle);
+        uint32_t            stack_margin;
 
         if (!copy_task_name(task_report->name, name)) {
             return IF_HW_FAULT;
         }
 
-        stack_margin = (uint32_t)uxTaskGetStackHighWaterMark2(entry->handle);
+        stack_margin                        = (uint32_t)uxTaskGetStackHighWaterMark2(entry->handle);
         task_report->stack_high_water_words = stack_margin;
-        task_report->valid_metrics = HEALTH_TASK_METRIC_STACK;
+        task_report->valid_metrics          = HEALTH_TASK_METRIC_STACK;
         if (stack_margin < out->worst_stack_margin_words) {
             out->worst_stack_margin_words = stack_margin;
         }
@@ -207,8 +207,8 @@ IfStatus healthrun_rtos_collect(void *ctx, HealthReport *out)
 
         entry->current_runtime = ulTaskGetRunTimeCounter(entry->handle);
         if (entry->has_runtime_baseline) {
-            entry->runtime_delta =
-                (configRUN_TIME_COUNTER_TYPE)(entry->current_runtime - entry->previous_runtime);
+            entry->runtime_delta = (configRUN_TIME_COUNTER_TYPE)(entry->current_runtime
+                                                                 - entry->previous_runtime);
             total_runtime = (configRUN_TIME_COUNTER_TYPE)(total_runtime + entry->runtime_delta);
         } else {
             all_cpu_valid = false;
@@ -224,15 +224,17 @@ IfStatus healthrun_rtos_collect(void *ctx, HealthReport *out)
     }
 
     if (all_cpu_valid && (total_runtime > 0U)) {
+        bool idle_cpu_valid = false;
+
         for (i = 0U; i < provider->task_count; i++) {
-            HealthrunTaskEntry *entry = &provider->tasks[i];
-            HealthTaskReport   *task_report = &out->tasks[i];
+            const HealthrunTaskEntry *entry       = &provider->tasks[i];
+            HealthTaskReport         *task_report = &out->tasks[i];
 
             task_report->cpu_share_percent = percent_of_total(entry->runtime_delta, total_runtime);
             task_report->valid_metrics |= HEALTH_TASK_METRIC_CPU;
             if (entry->handle == idle_task) {
                 out->idle_share_percent = task_report->cpu_share_percent;
-                idle_cpu_valid = true;
+                idle_cpu_valid          = true;
             }
         }
         if (idle_cpu_valid) {
@@ -241,14 +243,14 @@ IfStatus healthrun_rtos_collect(void *ctx, HealthReport *out)
     }
 
     for (i = 0U; i < provider->task_count; i++) {
-        provider->tasks[i].previous_runtime = provider->tasks[i].current_runtime;
+        provider->tasks[i].previous_runtime     = provider->tasks[i].current_runtime;
         provider->tasks[i].has_runtime_baseline = true;
     }
 
     out->queue_count = provider->queue_count;
     for (i = 0U; i < provider->queue_count; i++) {
-        HealthrunQueueEntry *entry = &provider->queues[i];
-        HealthQueueReport   *queue = &out->queues[i];
+        const HealthrunQueueEntry *entry = &provider->queues[i];
+        HealthQueueReport         *queue = &out->queues[i];
 
         if (!entry->read(entry->ctx, &queue->depth, &queue->peak_depth, &queue->capacity)
             || (queue->capacity == 0U) || (queue->depth > queue->capacity)

@@ -125,10 +125,10 @@ static StackType_t  cli_stack[CLI_STACK_WORDS];
 
 /* Service contexts. rtos_system_create() fills in each one's drivers (and,
  * later, its queues) before creating the task that uses it. */
-static BootService      boot_svc;
-static CanRouterService can_router_svc;
-static CliService       cli_svc;
-static HealthrunCtx     healthrun_svc;
+static BootService           boot_svc;
+static CanRouterService      can_router_svc;
+static CliService            cli_svc;
+static HealthrunCtx          healthrun_svc;
 static HealthrunRtosProvider healthrun_rtos_provider;
 
 typedef struct {
@@ -136,7 +136,7 @@ typedef struct {
 } HealthrunCanQueueContext;
 
 static HealthrunCanQueueContext healthrun_can_queue_contexts[CAN_ROUTER_BUS_COUNT] = {
-    [CAN_ROUTER_BUS_MAIN] = {.bus = CAN_ROUTER_BUS_MAIN},
+    [CAN_ROUTER_BUS_MAIN]   = {.bus = CAN_ROUTER_BUS_MAIN},
     [CAN_ROUTER_BUS_SENSOR] = {.bus = CAN_ROUTER_BUS_SENSOR},
 };
 
@@ -156,7 +156,7 @@ typedef struct {
     void *ctx;                   /* the service's context, handed to init and step */
     IfStatus (*init)(void *ctx); /* once, in the task, before the first step; may be NULL */
     void (*step)(void *ctx);
-    uint32_t period_ms;
+    uint32_t          period_ms;
     volatile uint32_t deadline_misses;
 } PeriodicTask;
 
@@ -212,8 +212,8 @@ static bool cli_is_safe_state(void)
     return false;
 }
 
-static bool healthrun_read_can_queue(void *ctx, uint32_t *depth, uint32_t *peak_depth,
-                                     uint32_t *capacity)
+static bool
+healthrun_read_can_queue(const void *ctx, uint32_t *depth, uint32_t *peak_depth, uint32_t *capacity)
 {
     const HealthrunCanQueueContext *queue_ctx = (const HealthrunCanQueueContext *)ctx;
     CanRouterQueueStats             stats;
@@ -223,9 +223,9 @@ static bool healthrun_read_can_queue(void *ctx, uint32_t *depth, uint32_t *peak_
         return false;
     }
 
-    *depth = stats.depth;
+    *depth      = stats.depth;
     *peak_depth = stats.peak_depth;
-    *capacity = stats.capacity;
+    *capacity   = stats.capacity;
     return true;
 }
 
@@ -234,10 +234,10 @@ static bool healthrun_read_can_queue(void *ctx, uint32_t *depth, uint32_t *peak_
 /* cppcheck-suppress constParameterCallback ; signature fixed by TaskFunction_t */
 static void periodic_task(void *param)
 {
-    PeriodicTask       *task  = (PeriodicTask *)param;
-    const TickType_t    delay = pdMS_TO_TICKS(task->period_ms);
-    TickType_t          last_wake;
-    bool                first_iteration = true;
+    PeriodicTask    *task  = (PeriodicTask *)param;
+    const TickType_t delay = pdMS_TO_TICKS(task->period_ms);
+    TickType_t       last_wake;
+    bool             first_iteration = true;
 
     /* A failed init is a wiring bug, not a runtime condition: assert (and
      * reset the MCU) rather than run the service on a dead driver. */
@@ -258,10 +258,14 @@ static void periodic_task(void *param)
     }
 }
 
-static bool create_monitored_task(TaskFunction_t entry, const char *name,
-                                  configSTACK_DEPTH_TYPE stack_depth, void *param,
-                                  UBaseType_t priority, StackType_t *stack,
-                                  StaticTask_t *tcb, volatile uint32_t *deadline_misses)
+static bool create_monitored_task(TaskFunction_t         entry,
+                                  const char            *name,
+                                  configSTACK_DEPTH_TYPE stack_depth,
+                                  void                  *param,
+                                  UBaseType_t            priority,
+                                  StackType_t           *stack,
+                                  StaticTask_t          *tcb,
+                                  volatile uint32_t     *deadline_misses)
 {
     TaskHandle_t task = xTaskCreateStatic(entry, name, stack_depth, param, priority, stack, tcb);
 
@@ -281,16 +285,16 @@ bool rtos_system_create(const RtosSystemDrivers *drivers, WdgResetCause reset_ca
                                        healthrun_read_can_queue,
                                        &healthrun_can_queue_contexts[CAN_ROUTER_BUS_MAIN])
          != IF_OK)
-        || (healthrun_rtos_register_queue(
-                &healthrun_rtos_provider, "can_sensor_tx", healthrun_read_can_queue,
-                &healthrun_can_queue_contexts[CAN_ROUTER_BUS_SENSOR])
+        || (healthrun_rtos_register_queue(&healthrun_rtos_provider, "can_sensor_tx",
+                                          healthrun_read_can_queue,
+                                          &healthrun_can_queue_contexts[CAN_ROUTER_BUS_SENSOR])
             != IF_OK)) {
         return false;
     }
-    healthrun_svc.stats_ctx = &healthrun_rtos_provider;
-    healthrun_svc.collect = healthrun_rtos_collect;
+    healthrun_svc.stats_ctx     = &healthrun_rtos_provider;
+    healthrun_svc.collect       = healthrun_rtos_collect;
     healthrun_svc.publisher_ctx = NULL;
-    healthrun_svc.publish = NULL;
+    healthrun_svc.publish       = NULL;
 
     /* Inject each service's drivers before its task can run. (The boot
      * service currently needs none; see boot_service.h.) */

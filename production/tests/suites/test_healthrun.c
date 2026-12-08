@@ -35,12 +35,13 @@ static IfStatus fake_publish(void *ctx, const HealthReport *report)
     return fake->publish_status;
 }
 
-static bool fake_queue_read(void *ctx, uint32_t *depth, uint32_t *peak_depth, uint32_t *capacity)
+static bool
+fake_queue_read(const void *ctx, uint32_t *depth, uint32_t *peak_depth, uint32_t *capacity)
 {
     (void)ctx;
-    *depth = 2U;
+    *depth      = 2U;
     *peak_depth = 4U;
-    *capacity = 8U;
+    *capacity   = 8U;
     return true;
 }
 
@@ -68,17 +69,17 @@ TEST(healthrun, init_rejects_missing_context_or_callbacks)
 TEST(healthrun, step_collects_then_publishes_report)
 {
     FakeHealthrun fake = {
-        .collected = {
-            .valid_metrics            = HEALTH_REPORT_METRIC_UPTIME
-                                        | HEALTH_REPORT_METRIC_DEADLINES
-                                        | HEALTH_REPORT_METRIC_RESET_CAUSE,
-            .uptime_ms                = 1000U,
-            .idle_share_percent       = 72U,
-            .worst_stack_margin_words = 48U,
-            .deadline_miss_total      = 2U,
-            .fault_count              = 1U,
-            .reset_cause              = HEALTH_REPORT_RESET_WATCHDOG,
-        },
+        .collected =
+            {
+                .valid_metrics = HEALTH_REPORT_METRIC_UPTIME | HEALTH_REPORT_METRIC_DEADLINES
+                                 | HEALTH_REPORT_METRIC_RESET_CAUSE,
+                .uptime_ms                = 1000U,
+                .idle_share_percent       = 72U,
+                .worst_stack_margin_words = 48U,
+                .deadline_miss_total      = 2U,
+                .fault_count              = 1U,
+                .reset_cause              = HEALTH_REPORT_RESET_WATCHDOG,
+            },
         .collect_status = IF_OK,
         .publish_status = IF_OK,
     };
@@ -101,14 +102,14 @@ TEST(healthrun, step_collects_then_publishes_report)
 TEST(healthrun, collect_only_retains_latest_valid_report_without_publishing)
 {
     FakeHealthrun fake = {
-        .collected = {.uptime_ms = 2500U},
+        .collected      = {.uptime_ms = 2500U},
         .collect_status = IF_OK,
         .publish_status = IF_OK,
     };
-    HealthrunCtx ctx = make_context(&fake);
+    HealthrunCtx ctx    = make_context(&fake);
     HealthReport report = {0};
 
-    ctx.publish = NULL;
+    ctx.publish       = NULL;
     ctx.publisher_ctx = NULL;
     CHECK(healthrun_service_init(&ctx) == IF_OK);
     CHECK(healthrun_copy_latest_report(&ctx, &report) == IF_BUSY);
@@ -119,7 +120,7 @@ TEST(healthrun, collect_only_retains_latest_valid_report_without_publishing)
     CHECK(healthrun_get_last_status(&ctx) == IF_OK);
 
     fake.collected.uptime_ms = 3000U;
-    fake.collect_status = IF_TIMEOUT;
+    fake.collect_status      = IF_TIMEOUT;
     CHECK(healthrun_collect_report(&ctx) == IF_TIMEOUT);
     CHECK(healthrun_copy_latest_report(&ctx, &report) == IF_OK);
     CHECK(report.uptime_ms == 2500U);
@@ -129,24 +130,25 @@ TEST(healthrun, collect_only_retains_latest_valid_report_without_publishing)
 TEST(healthrun, collection_sets_stack_idle_and_queue_capacity_warnings)
 {
     FakeHealthrun fake = {
-        .collected = {
-            .valid_metrics = HEALTH_REPORT_METRIC_STACK | HEALTH_REPORT_METRIC_IDLE_SHARE,
-            .idle_share_percent = HEALTHRUN_IDLE_WARNING_PERCENT - 1U,
-            .task_count = 1U,
-            .tasks = {{
-                .stack_high_water_words = HEALTHRUN_STACK_WARNING_WORDS - 1U,
-                .valid_metrics = HEALTH_TASK_METRIC_STACK,
-            }},
-            .queue_count = 1U,
-            .queues = {{
-                .peak_depth = 8U,
-                .capacity = 8U,
-            }},
-        },
+        .collected =
+            {
+                .valid_metrics      = HEALTH_REPORT_METRIC_STACK | HEALTH_REPORT_METRIC_IDLE_SHARE,
+                .idle_share_percent = HEALTHRUN_IDLE_WARNING_PERCENT - 1U,
+                .task_count         = 1U,
+                .tasks              = {{
+                                 .stack_high_water_words = HEALTHRUN_STACK_WARNING_WORDS - 1U,
+                                 .valid_metrics          = HEALTH_TASK_METRIC_STACK,
+                }},
+                .queue_count        = 1U,
+                .queues             = {{
+                                .peak_depth = 8U,
+                                .capacity   = 8U,
+                }},
+            },
         .collect_status = IF_OK,
         .publish_status = IF_OK,
     };
-    HealthrunCtx ctx = make_context(&fake);
+    HealthrunCtx ctx    = make_context(&fake);
     HealthReport report = {0};
 
     ctx.publish = NULL;
@@ -164,24 +166,25 @@ TEST(healthrun, collection_sets_stack_idle_and_queue_capacity_warnings)
 TEST(healthrun, threshold_boundaries_do_not_warn)
 {
     FakeHealthrun fake = {
-        .collected = {
-            .valid_metrics = HEALTH_REPORT_METRIC_STACK | HEALTH_REPORT_METRIC_IDLE_SHARE,
-            .idle_share_percent = HEALTHRUN_IDLE_WARNING_PERCENT,
-            .task_count = 1U,
-            .tasks = {{
-                .stack_high_water_words = HEALTHRUN_STACK_WARNING_WORDS,
-                .valid_metrics = HEALTH_TASK_METRIC_STACK,
-            }},
-            .queue_count = 1U,
-            .queues = {{
-                .peak_depth = 7U,
-                .capacity = 8U,
-            }},
-        },
+        .collected =
+            {
+                .valid_metrics      = HEALTH_REPORT_METRIC_STACK | HEALTH_REPORT_METRIC_IDLE_SHARE,
+                .idle_share_percent = HEALTHRUN_IDLE_WARNING_PERCENT,
+                .task_count         = 1U,
+                .tasks              = {{
+                                 .stack_high_water_words = HEALTHRUN_STACK_WARNING_WORDS,
+                                 .valid_metrics          = HEALTH_TASK_METRIC_STACK,
+                }},
+                .queue_count        = 1U,
+                .queues             = {{
+                                .peak_depth = 7U,
+                                .capacity   = 8U,
+                }},
+            },
         .collect_status = IF_OK,
         .publish_status = IF_OK,
     };
-    HealthrunCtx ctx = make_context(&fake);
+    HealthrunCtx ctx    = make_context(&fake);
     HealthReport report = {0};
 
     ctx.publish = NULL;
@@ -221,7 +224,7 @@ TEST(healthrun, publish_error_is_returned)
 TEST(healthrun, report_exceeding_fixed_capacity_is_not_published)
 {
     FakeHealthrun fake = {
-        .collected = {.task_count = HEALTH_REPORT_MAX_TASKS + 1U},
+        .collected      = {.task_count = HEALTH_REPORT_MAX_TASKS + 1U},
         .collect_status = IF_OK,
         .publish_status = IF_OK,
     };

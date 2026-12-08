@@ -16,12 +16,12 @@
 #include "FreeRTOS.h"
 #include "adc_if.h"
 #include "can_if.h"
-#include "health_report_types.h"
 #include "gpio_if.h"
+#include "health_report_types.h"
 #include "pwm_if.h"
+#include "task.h"
 #include "uart_if.h"
 #include "wdg_if.h"
-#include "task.h"
 
 /** The concrete driver behind each interface, chosen by the calling main. */
 typedef struct {
@@ -39,6 +39,7 @@ typedef struct {
  * caller does that, because only it knows what must run first.
  * @param drivers  driver set to inject into the services; must outlive the
  *                 tasks
+ * @param reset_cause reset cause captured during boot
  * @return true if every object was created
  */
 bool rtos_system_create(const RtosSystemDrivers *drivers, WdgResetCause reset_cause);

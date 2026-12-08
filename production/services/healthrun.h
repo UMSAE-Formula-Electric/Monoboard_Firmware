@@ -17,7 +17,7 @@ extern "C" {
 
 #ifndef HEALTHRUN_STACK_WARNING_WORDS
 /** Initial warning threshold; override at build time after stack measurement. */
-#define HEALTHRUN_STACK_WARNING_WORDS 32U
+#    define HEALTHRUN_STACK_WARNING_WORDS 32U
 #endif
 
 #define HEALTHRUN_IDLE_WARNING_PERCENT 15U
@@ -48,16 +48,16 @@ typedef IfStatus (*HealthrunPublishFn)(void *ctx, const HealthReport *report);
 
 /** Wiring for one Healthrun instance. Storage is owned by the composition root. */
 typedef struct {
-    void               *stats_ctx;
-    HealthrunCollectFn  collect;
-    void               *publisher_ctx;
-    HealthrunPublishFn  publish;
-    HealthReport        report_buffers[2];
-    uint32_t            report_readers[2];
-    uint32_t            active_report;
-    IfStatus            last_status;
-    bool                report_ready;
-    bool                ready;
+    void              *stats_ctx;
+    HealthrunCollectFn collect;
+    void              *publisher_ctx;
+    HealthrunPublishFn publish;
+    HealthReport       report_buffers[2];
+    uint32_t           report_readers[2];
+    uint32_t           active_report;
+    IfStatus           last_status;
+    bool               report_ready;
+    bool               ready;
 } HealthrunCtx;
 
 /**
@@ -77,7 +77,7 @@ IfStatus healthrun_collect_report(HealthrunCtx *ctx);
 IfStatus healthrun_copy_latest_report(HealthrunCtx *ctx, HealthReport *out);
 
 /** Latest collection/publication status, for diagnostics and tests. */
-IfStatus healthrun_get_last_status(HealthrunCtx *ctx);
+IfStatus healthrun_get_last_status(const HealthrunCtx *ctx);
 
 /**
  * Collect and publish one report. This logic has no FreeRTOS dependency so
