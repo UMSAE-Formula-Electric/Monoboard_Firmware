@@ -46,6 +46,7 @@
 
 #include "adc_fake.h"
 #include "can_fake.h"
+#include "can_router_service.h"
 #include "gpio_fake.h"
 #include "pwm_fake.h"
 #include "rtos_system.h"
@@ -68,8 +69,10 @@
  * stack; this buffer only holds port bookkeeping, so the minimum is fine. */
 #define SIM_STACK_WORDS ((configSTACK_DEPTH_TYPE)configMINIMAL_STACK_SIZE)
 
-#define SIM_PROBE_PERIOD_MS 10U
-#define SIM_CTRL_REPORT_MS  1000U
+#define SIM_PROBE_PERIOD_MS  10U
+#define SIM_CTRL_REPORT_MS   1000U
+#define SIM_STRESS_BUSY_MS   150U
+#define SIM_STRESS_PERIOD_MS 100U
 
 /* -------------------------------------------------------------------------
  * Driver selection: the one place the desktop build names concrete drivers.
@@ -91,12 +94,19 @@ static const RtosSystemDrivers sim_drivers = {
  * ---------------------------------------------------------------------- */
 
 static uint32_t          sim_duration_ms;
+static bool              sim_healthrun_stress;
 static volatile uint32_t sim_probe_count;
+static volatile uint32_t sim_ctrl_deadline_misses;
+static volatile uint32_t sim_probe_deadline_misses;
+static volatile uint32_t sim_stress_deadline_misses;
+static volatile uint32_t sim_stress_work;
 
 static StaticTask_t sim_ctrl_tcb;
 static StackType_t  sim_ctrl_stack[SIM_STACK_WORDS];
 static StaticTask_t sim_probe_tcb;
 static StackType_t  sim_probe_stack[SIM_STACK_WORDS];
+static StaticTask_t sim_stress_tcb;
+static StackType_t  sim_stress_stack[SIM_STACK_WORDS];
 
 /* -------------------------------------------------------------------------
  * Tasks
@@ -104,22 +114,54 @@ static StackType_t  sim_probe_stack[SIM_STACK_WORDS];
 
 static void sim_probe_task(void *param)
 {
-    TickType_t wake = xTaskGetTickCount();
+    TickType_t wake            = xTaskGetTickCount();
+    bool       first_iteration = true;
 
     (void)param;
     for (;;) {
+        if (!first_iteration && ((TickType_t)(xTaskGetTickCount() - wake) > 0U)) {
+            sim_probe_deadline_misses++;
+        }
         sim_probe_count = sim_probe_count + 1U;
         (void)xTaskDelayUntil(&wake, pdMS_TO_TICKS(SIM_PROBE_PERIOD_MS));
+        first_iteration = false;
+    }
+}
+
+static void sim_healthrun_stress_task(void *param)
+{
+    TickType_t wake            = xTaskGetTickCount();
+    bool       first_iteration = true;
+
+    (void)param;
+    for (;;) {
+        TickType_t busy_start;
+
+        if (!first_iteration && ((TickType_t)(xTaskGetTickCount() - wake) > 0U)) {
+            sim_stress_deadline_misses++;
+        }
+        first_iteration = false;
+        busy_start      = xTaskGetTickCount();
+        while ((TickType_t)(xTaskGetTickCount() - busy_start) < pdMS_TO_TICKS(SIM_STRESS_BUSY_MS)) {
+            sim_stress_work++;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1U));
+        (void)xTaskDelayUntil(&wake, pdMS_TO_TICKS(SIM_STRESS_PERIOD_MS));
     }
 }
 
 static void sim_ctrl_task(void *param)
 {
-    TickType_t wake       = xTaskGetTickCount();
-    uint32_t   elapsed_ms = 0U;
+    TickType_t wake            = xTaskGetTickCount();
+    uint32_t   elapsed_ms      = 0U;
+    bool       first_iteration = true;
 
     (void)param;
     for (;;) {
+        if (!first_iteration && ((TickType_t)(xTaskGetTickCount() - wake) > 0U)) {
+            sim_ctrl_deadline_misses++;
+        }
+        first_iteration  = false;
         uint32_t step_ms = SIM_CTRL_REPORT_MS;
 
         if ((sim_duration_ms != 0U) && ((sim_duration_ms - elapsed_ms) < step_ms)) {
@@ -156,17 +198,33 @@ static void sim_reset_drivers(void)
 
 static bool sim_create_sim_tasks(void)
 {
-    TaskHandle_t ctrl  = xTaskCreateStatic(sim_ctrl_task, "sim_ctrl", SIM_STACK_WORDS, NULL,
-                                           SIM_CTRL_PRIORITY, sim_ctrl_stack, &sim_ctrl_tcb);
-    TaskHandle_t probe = xTaskCreateStatic(sim_probe_task, "sim_probe", SIM_STACK_WORDS, NULL,
-                                           SIM_PROBE_PRIORITY, sim_probe_stack, &sim_probe_tcb);
+    TaskHandle_t ctrl;
+    TaskHandle_t probe;
 
-    return (ctrl != NULL) && (probe != NULL);
+    ctrl  = xTaskCreateStatic(sim_ctrl_task, "sim_ctrl", SIM_STACK_WORDS, NULL, SIM_CTRL_PRIORITY,
+                              sim_ctrl_stack, &sim_ctrl_tcb);
+    probe = xTaskCreateStatic(sim_probe_task, "sim_probe", SIM_STACK_WORDS, NULL,
+                              SIM_PROBE_PRIORITY, sim_probe_stack, &sim_probe_tcb);
+    if ((ctrl == NULL) || (probe == NULL)
+        || !rtos_system_register_monitored_task(ctrl, &sim_ctrl_deadline_misses)
+        || !rtos_system_register_monitored_task(probe, &sim_probe_deadline_misses)) {
+        return false;
+    }
+
+    if (sim_healthrun_stress) {
+        TaskHandle_t stress = xTaskCreateStatic(sim_healthrun_stress_task, "health_stress",
+                                                SIM_STACK_WORDS, NULL, tskIDLE_PRIORITY + 1U,
+                                                sim_stress_stack, &sim_stress_tcb);
+
+        return (stress != NULL)
+               && rtos_system_register_monitored_task(stress, &sim_stress_deadline_misses);
+    }
+    return true;
 }
 
 static void sim_usage(const char *prog)
 {
-    (void)fprintf(stderr, "usage: %s [--duration-ms N]\n", prog);
+    (void)fprintf(stderr, "usage: %s [--duration-ms N] [--healthrun-stress]\n", prog);
 }
 
 /* Returns false on a malformed command line. */
@@ -185,6 +243,8 @@ static bool sim_parse_args(int argc, char **argv)
                 return false;
             }
             sim_duration_ms = (uint32_t)val;
+        } else if (strcmp(argv[i], "--healthrun-stress") == 0) {
+            sim_healthrun_stress = true;
         } else {
             return false;
         }
@@ -207,7 +267,8 @@ int main(int argc, char **argv)
 
     sim_reset_drivers();
 
-    if (!rtos_system_create(&sim_drivers) || !sim_create_sim_tasks()) {
+    if (!rtos_system_create(&sim_drivers, wdg_fake.read_and_clear_reset_cause())
+        || !sim_create_sim_tasks()) {
         (void)fprintf(stderr, "[sim] FATAL: task creation failed\n");
         return 1;
     }
@@ -219,10 +280,50 @@ int main(int argc, char **argv)
     vTaskStartScheduler(); /* returns only after vTaskEndScheduler() */
 
     {
-        const bool ok = (sim_probe_count > 0U);
+        HealthReport report;
+        bool         queues_ready = false;
+        bool         stress_ready = !sim_healthrun_stress;
+        const bool   report_ready = (rtos_system_copy_latest_health_report(&report) == IF_OK)
+                                  && (report.task_count > 0U)
+                                  && ((report.valid_metrics & HEALTH_REPORT_METRIC_UPTIME) != 0U)
+                                  && ((report.valid_metrics & HEALTH_REPORT_METRIC_STACK) != 0U);
+        if (report_ready) {
+            bool     main_queue_seen   = false;
+            bool     sensor_queue_seen = false;
+            uint32_t i;
 
-        (void)printf("SIM_RESULT status=%s duration_ms=%lu probe=%lu\n", ok ? "pass" : "fail",
-                     (unsigned long)sim_duration_ms, (unsigned long)sim_probe_count);
+            for (i = 0U; i < report.queue_count; i++) {
+                if ((strcmp(report.queues[i].name, "can_main_tx") == 0)
+                    && (report.queues[i].capacity == CAN_ROUTER_TX_QUEUE_DEPTH)) {
+                    main_queue_seen = true;
+                } else if ((strcmp(report.queues[i].name, "can_sensor_tx") == 0)
+                           && (report.queues[i].capacity == CAN_ROUTER_TX_QUEUE_DEPTH)) {
+                    sensor_queue_seen = true;
+                }
+            }
+            queues_ready = main_queue_seen && sensor_queue_seen;
+
+            if (sim_healthrun_stress) {
+                for (i = 0U; i < report.task_count; i++) {
+                    const HealthTaskReport *task = &report.tasks[i];
+
+                    if ((strcmp(task->name, "health_stress") == 0)
+                        && ((task->valid_metrics & HEALTH_TASK_METRIC_CPU) != 0U)
+                        && (task->cpu_share_percent > 30U)
+                        && ((task->valid_metrics & HEALTH_TASK_METRIC_DEADLINES) != 0U)
+                        && (task->deadline_misses > 0U)) {
+                        stress_ready = true;
+                    }
+                }
+            }
+        }
+        const bool ok = (sim_probe_count > 0U) && report_ready && queues_ready && stress_ready
+                        && (!sim_healthrun_stress || (sim_stress_work > 0U));
+
+        (void)printf("SIM_RESULT status=%s duration_ms=%lu probe=%lu queues=%s stress=%s\n",
+                     ok ? "pass" : "fail", (unsigned long)sim_duration_ms,
+                     (unsigned long)sim_probe_count, queues_ready ? "pass" : "fail",
+                     stress_ready ? "pass" : "fail");
         return ok ? 0 : 1;
     }
 }

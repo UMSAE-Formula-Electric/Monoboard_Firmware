@@ -13,10 +13,13 @@
 
 #include <stdbool.h>
 
+#include "FreeRTOS.h"
 #include "adc_if.h"
 #include "can_if.h"
 #include "gpio_if.h"
+#include "health_report_types.h"
 #include "pwm_if.h"
+#include "task.h"
 #include "uart_if.h"
 #include "wdg_if.h"
 
@@ -36,8 +39,15 @@ typedef struct {
  * caller does that, because only it knows what must run first.
  * @param drivers  driver set to inject into the services; must outlive the
  *                 tasks
+ * @param reset_cause reset cause captured during boot
  * @return true if every object was created
  */
-bool rtos_system_create(const RtosSystemDrivers *drivers);
+bool rtos_system_create(const RtosSystemDrivers *drivers, WdgResetCause reset_cause);
+
+/** Register an executable-specific task created by a composition root. */
+bool rtos_system_register_monitored_task(TaskHandle_t task, volatile uint32_t *deadline_misses);
+
+/** Copy the latest complete Healthrun snapshot from the shared system context. */
+IfStatus rtos_system_copy_latest_health_report(HealthReport *out);
 
 #endif /* RTOS_SYSTEM_H */

@@ -184,6 +184,7 @@ endif()
 add_library(interfaces INTERFACE
         production/interfaces/if_status.h
         production/interfaces/time_if.h
+        production/interfaces/health_report_types.h
         production/interfaces/adc_if.h
         production/interfaces/build_info_types.h
         production/interfaces/can_if.h
@@ -220,6 +221,8 @@ add_library(services STATIC
         #services/<filename>.c
         ${PROD}/services/stub.c
         ${PROD}/services/boot_service.c
+        ${PROD}/services/healthrun.c
+        ${PROD}/services/healthrun_rtos.c
         ${PROD}/services/service_stubs.c
         ${PROD}/services/cli_core.c
         ${PROD}/services/cli_commands.c
@@ -404,6 +407,11 @@ else()
     add_test(NAME desktop_sim_smoke
             COMMAND monoboard_sim --duration-ms 500)
     set_tests_properties(desktop_sim_smoke PROPERTIES
+            TIMEOUT 30
+            PASS_REGULAR_EXPRESSION "SIM_RESULT status=pass")
+    add_test(NAME desktop_healthrun_stress
+            COMMAND monoboard_sim --healthrun-stress --duration-ms 2500)
+    set_tests_properties(desktop_healthrun_stress PROPERTIES
             TIMEOUT 30
             PASS_REGULAR_EXPRESSION "SIM_RESULT status=pass")
 endif()

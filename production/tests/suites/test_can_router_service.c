@@ -280,9 +280,10 @@ TEST(can_router_service, send_goes_out_on_its_bus_in_order)
 
 TEST(can_router_service, full_tx_queue_drops_new_frame_and_keeps_queued_ones)
 {
-    CanFrame frame;
-    CanFrame out;
-    uint32_t i;
+    CanFrame            frame;
+    CanFrame            out;
+    CanRouterQueueStats queue_stats;
+    uint32_t            i;
 
     CHECK(start());
     for (i = 0U; i < CAN_ROUTER_TX_QUEUE_DEPTH; i++) {
@@ -293,6 +294,10 @@ TEST(can_router_service, full_tx_queue_drops_new_frame_and_keeps_queued_ones)
     CHECK(can_router_send(CAN_ROUTER_BUS_MAIN, &frame) == IF_BUSY);
     CHECK(stats(CAN_ROUTER_BUS_MAIN).tx_dropped == 1U);
     CHECK(stats(CAN_ROUTER_BUS_SENSOR).tx_dropped == 0U);
+    CHECK(can_router_get_queue_stats(CAN_ROUTER_BUS_MAIN, &queue_stats));
+    CHECK(queue_stats.depth == CAN_ROUTER_TX_QUEUE_DEPTH);
+    CHECK(queue_stats.peak_depth == CAN_ROUTER_TX_QUEUE_DEPTH);
+    CHECK(queue_stats.capacity == CAN_ROUTER_TX_QUEUE_DEPTH);
 
     /* Drain everything (the fake takes 16 per step) and check the order:
      * every queued frame went out, the dropped one never did. */
@@ -306,6 +311,9 @@ TEST(can_router_service, full_tx_queue_drops_new_frame_and_keeps_queued_ones)
     vCANRouterServiceStep(&svc);
     CHECK(can_fake_tx_count(&main_can_fake) == 0U);
     CHECK(stats(CAN_ROUTER_BUS_MAIN).tx_frames == CAN_ROUTER_TX_QUEUE_DEPTH);
+    CHECK(can_router_get_queue_stats(CAN_ROUTER_BUS_MAIN, &queue_stats));
+    CHECK(queue_stats.depth == 0U);
+    CHECK(queue_stats.peak_depth == CAN_ROUTER_TX_QUEUE_DEPTH);
 }
 
 TEST(can_router_service, busy_mailboxes_hold_frames_for_next_step)

@@ -207,6 +207,13 @@ typedef struct {
     uint32_t tx_errors;    /**< frames the driver rejected with #IF_HW_FAULT */
 } CanRouterStats;
 
+/** Current and high-water depths for one bus's service-to-router TX queue. */
+typedef struct {
+    uint32_t depth;
+    uint32_t peak_depth;
+    uint32_t capacity;
+} CanRouterQueueStats;
+
 /**
  * Init hook for rtos_system.c's PeriodicTask: bring up every bus, create
  * the TX queues and zero the counters. Runs once, in the router task,
@@ -241,6 +248,9 @@ IfStatus can_router_send(CanRouterBus bus, const CanFrame *frame);
  * @return true if @p bus is valid and @p out is not NULL
  */
 bool can_router_get_stats(CanRouterBus bus, CanRouterStats *out);
+
+/** Read the current and peak depth of one bus's TX queue. */
+bool can_router_get_queue_stats(CanRouterBus bus, CanRouterQueueStats *out);
 
 /** One period of the router: drain each bus's inbox and dispatch, queue
  *  the heartbeat if one is due, then drain each TX queue into the

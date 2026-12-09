@@ -26,8 +26,3 @@ void vIMDServiceStep(void *ctx)
 {
     (void)ctx;
 }
-
-void vHealthrunServiceStep(void *ctx)
-{
-    (void)ctx;
-}

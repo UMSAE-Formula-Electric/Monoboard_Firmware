@@ -84,8 +84,12 @@ port with the fake drivers, so you can debug it with gdb and ASan on your laptop
 ```
 ./build/desktop/monoboard_sim                    # runs until Ctrl-C
 ./build/desktop/monoboard_sim --duration-ms 5000 # ends the scheduler after 5 s and exits
+./build/desktop/monoboard_sim --healthrun-stress --duration-ms 2500 # checks CPU/deadline and queue reporting
 ```
 CTest runs a short version as `desktop_sim_smoke`. Tasks run as host threads, so timing numbers from it mean nothing.
+The `desktop_healthrun_stress` test adds a synthetic busy task and requires the retained report to show its CPU share
+and deadline misses, plus both CAN TX queue capacities. It exercises report wiring, not MCU timing or actual stack
+consumption; validate low-stack behavior on target hardware.
 
 ## Coverage
 The `coverage` preset is the desktop build with gcov instrumentation (sanitizers off, separate
